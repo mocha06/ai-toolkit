@@ -123,6 +123,7 @@ jobs:
           .venv-pypi-smoke/bin/pipefy --help
           .venv-pypi-smoke/bin/pipefy-mcp-server --help
       - name: Upload to PyPI
+        if: false  # FORK TEST ONLY: fork has no PyPI trusted publisher; skip upload
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist-pypi/
