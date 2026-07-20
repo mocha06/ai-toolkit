@@ -77,6 +77,40 @@ def test_stamp_changelog_renames_and_reseeds(tmp_path: Path, monkeypatch) -> Non
     assert "## [1.0.0] - 2026-01-01" in out
 
 
+def test_compute_target_version(monkeypatch) -> None:
+    monkeypatch.setattr(
+        _release.bump_version, "read_sdk_version", lambda: "0.3.0-beta.1"
+    )
+    assert _release.compute_target_version("major") == ("0.3.0-beta.1", "1.0.0")
+    assert _release.compute_target_version("minor") == ("0.3.0-beta.1", "0.4.0")
+    assert _release.compute_target_version("patch") == ("0.3.0-beta.1", "0.3.1")
+    # prerelease increments the current track; it does not promote alpha->beta.
+    assert _release.compute_target_version("prerelease") == (
+        "0.3.0-beta.1",
+        "0.3.0-beta.2",
+    )
+    # version= is the escape hatch for a cross-track or arbitrary jump.
+    assert _release.compute_target_version("version=0.3.0-rc.1") == (
+        "0.3.0-beta.1",
+        "0.3.0-rc.1",
+    )
+
+
+def test_newest_run_id_skips_excluded(monkeypatch) -> None:
+    # gh lists newest first; the snapshot of prior runs must be skipped so a
+    # re-cut of the same tag waits for its genuinely new run.
+    monkeypatch.setattr(_release, "_release_run_ids", lambda tag: ["300", "200", "100"])
+    assert _release._newest_run_id("v1", frozenset()) == "300"
+    assert _release._newest_run_id("v1", frozenset({"300"})) == "200"
+    assert _release._newest_run_id("v1", frozenset({"300", "200", "100"})) == ""
+
+
+def test_compute_target_version_rejects_unknown(monkeypatch) -> None:
+    monkeypatch.setattr(_release.bump_version, "read_sdk_version", lambda: "0.3.0")
+    with pytest.raises(_release.ReleaseError):
+        _release.compute_target_version("bogus")
+
+
 def test_stamp_changelog_requires_unreleased(tmp_path: Path, monkeypatch) -> None:
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text("# Changelog\n\n## [1.0.0] - 2026-01-01\n", encoding="utf-8")
