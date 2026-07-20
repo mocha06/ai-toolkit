@@ -151,14 +151,50 @@ def stamp_changelog(version: str) -> None:
     CHANGELOG.write_text(new_text, encoding="utf-8")
 
 
-def prepare(bump_arg: str) -> str:
+def compute_target_version(bump_arg: str) -> tuple[str, str]:
+    """Resolve ``(current, target)`` for a bump argument without mutating anything.
+
+    Uses ``bump_version``'s own bump functions so the version previewed here is
+    exactly what the bump will write. Lets ``prepare`` show the target and
+    confirm it before touching any file — catching a wrong bump (e.g. expecting
+    ``beta.1`` from ``prerelease``, which only increments the current track)
+    while it is still a no-op to walk away.
+    """
+    current = bump_version.read_sdk_version()
+    if bump_arg.lower().startswith("version="):
+        return current, bump_version.parse_explicit_version(bump_arg)
+    bumpers = {
+        "major": bump_version.bump_major,
+        "minor": bump_version.bump_minor,
+        "patch": bump_version.bump_patch,
+        "prerelease": bump_version.bump_prerelease,
+    }
+    if bump_arg not in bumpers:
+        raise ReleaseError(
+            f"Unknown bump {bump_arg!r}. Use major, minor, patch, prerelease, "
+            "or version=X.Y.Z"
+        )
+    return current, bumpers[bump_arg](current)
+
+
+def prepare(bump_arg: str, *, assume_yes: bool = False) -> str:
     """Bump, stamp the CHANGELOG, and commit. Returns the new version string."""
     preflight_prepare()
+
+    current, target = compute_target_version(bump_arg)
+    confirm(
+        f"Will bump {current} -> {target} and cut tag v{target}. Proceed?",
+        assume_yes=assume_yes,
+    )
 
     # bump_version.py owns the transform; run its CLI so the file set and lock
     # refresh live in exactly one place.
     run(["uv", "run", "python", "scripts/bump_version.py", bump_arg])
     version = bump_version.read_sdk_version()
+    if version != target:
+        raise ReleaseError(
+            f"bump_version wrote {version!r} but {target!r} was confirmed"
+        )
 
     stamp_changelog(version)
 
@@ -419,6 +455,9 @@ def main() -> int:
         "bump",
         help="major | minor | patch | prerelease | version=X.Y.Z",
     )
+    p_prepare.add_argument(
+        "--yes", action="store_true", help="skip the version confirmation prompt"
+    )
 
     p_publish = sub.add_parser(
         "publish", help="tag, push, watch the workflow, then verify (irreversible)"
@@ -433,7 +472,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            prepare(args.bump)
+            prepare(args.bump, assume_yes=args.yes)
         elif args.command == "publish":
             publish(assume_yes=args.yes)
         elif args.command == "verify":
