@@ -29,6 +29,7 @@ import datetime
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # bump_version is the version-transform engine; import it for pure reads and
@@ -190,9 +191,20 @@ def tag_exists(tag: str) -> bool:
     return bool(remote)
 
 
-def watch_release_workflow(tag: str) -> None:
-    """Block until the Release workflow run for ``tag`` finishes, failing on failure."""
-    print(f"Locating Release workflow run for {tag}...")
+# A tag push does not create the workflow run synchronously — GitHub registers
+# it a few seconds later — so the run lookup must poll rather than query once.
+_RUN_APPEAR_TIMEOUT_S = 90
+_RUN_POLL_INTERVAL_S = 3
+
+
+def _find_release_run_id(tag: str) -> str:
+    """Return the newest Release-workflow run id for ``tag``, or an empty string.
+
+    A tag push and the branch push that precedes it both trigger runs; matching
+    on ``headBranch == <tag>`` selects the tag run (a branch push carries the
+    branch name), and ``gh`` lists newest first so a re-pushed tag resolves to
+    its latest run.
+    """
     runs = capture(
         [
             "gh",
@@ -205,15 +217,32 @@ def watch_release_workflow(tag: str) -> None:
             "--limit",
             "20",
             "--json",
-            "databaseId,headBranch,status",
+            "databaseId,headBranch",
             "--jq",
             f'.[] | select(.headBranch == "{tag}") | .databaseId',
         ]
     )
-    run_id = runs.splitlines()[0] if runs else ""
+    lines = runs.splitlines()
+    return lines[0] if lines else ""
+
+
+def watch_release_workflow(tag: str) -> None:
+    """Block until the Release workflow run for ``tag`` finishes, failing on failure.
+
+    Polls for the run to appear (the push does not create it synchronously)
+    before handing off to ``gh run watch``, which streams progress and exits
+    non-zero if the run fails.
+    """
+    print(f"Waiting for the Release workflow run for {tag} to appear...")
+    deadline = time.monotonic() + _RUN_APPEAR_TIMEOUT_S
+    run_id = _find_release_run_id(tag)
+    while not run_id and time.monotonic() < deadline:
+        time.sleep(_RUN_POLL_INTERVAL_S)
+        run_id = _find_release_run_id(tag)
     if not run_id:
         raise ReleaseError(
-            f"No Release workflow run found for {tag}. Check the Actions tab."
+            f"No Release workflow run appeared for {tag} within "
+            f"{_RUN_APPEAR_TIMEOUT_S}s. Check the Actions tab."
         )
     run(["gh", "run", "watch", run_id, "--exit-status"])
 
@@ -271,11 +300,35 @@ def verify_github_wheels(tag: str) -> None:
     print(f"GitHub Release {tag} ships all {len(wheels)} wheels.")
 
 
+# PyPI (and its CDN) makes a freshly uploaded release installable only after a
+# short propagation delay, so the install check must retry rather than fail on
+# the first miss when run right after publish.
+_PYPI_APPEAR_TIMEOUT_S = 120
+_PYPI_POLL_INTERVAL_S = 10
+
+
 def verify_pypi_install(version: str) -> None:
-    """Assert the just-published CLI resolves and installs from PyPI."""
+    """Assert the just-published CLI resolves and installs from PyPI.
+
+    Retries while the release is still propagating; ``--refresh`` keeps uv from
+    serving a cached "not found" from an earlier attempt.
+    """
     spec = f"pipefy-cli=={pep440(version)}"
     print(f"Verifying PyPI install of {spec} ...")
-    out = capture(["uvx", "--from", spec, "pipefy", "--version"])
+    deadline = time.monotonic() + _PYPI_APPEAR_TIMEOUT_S
+    while True:
+        try:
+            out = capture(["uvx", "--refresh", "--from", spec, "pipefy", "--version"])
+            break
+        except subprocess.CalledProcessError:
+            if time.monotonic() >= deadline:
+                raise ReleaseError(
+                    f"{spec} did not become installable from PyPI within "
+                    f"{_PYPI_APPEAR_TIMEOUT_S}s (still propagating, or the upload "
+                    f"failed). Re-run `release.py verify v{version}` once it lands."
+                ) from None
+            print(f"  not on PyPI yet; retrying in {_PYPI_POLL_INTERVAL_S}s...")
+            time.sleep(_PYPI_POLL_INTERVAL_S)
     if pep440(version) not in pep440_candidates(out):
         raise ReleaseError(
             f"`pipefy --version` from PyPI returned {out!r}, expected {version}"
