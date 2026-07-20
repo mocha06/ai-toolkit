@@ -267,15 +267,32 @@ def _dev_unreleased_body() -> str:
     return m.group(2).strip()
 
 
-def _release_pr_body(version: str) -> str:
-    """Body for the dev→main release PR."""
+def _release_pr_body(previous: str, version: str, released: str) -> str:
+    """Body for the dev→main release PR.
+
+    Inlines the released content (the ``[Unreleased]`` notes being finalized)
+    so a reviewer sees what ships without opening the CHANGELOG diff.
+    """
+    from packaging.version import Version
+
+    today = datetime.date.today().isoformat()
+    kind = "pre-release" if Version(version).is_prerelease else "stable"
     return (
-        f"Prepares the v{version} release: bumps the lockstep version across "
-        "every workspace package and stamps `CHANGELOG.md`.\n\n"
-        f"Merging into `{MAIN_BRANCH}` makes it ready to cut. A maintainer then "
-        f"runs `release.py publish` from `{MAIN_BRANCH}` to tag and publish "
-        "(the tag push is the one irreversible, human-gated step).\n\n"
-        f"See the `## [{version}]` section of `CHANGELOG.md` for what ships."
+        f"Cuts `v{version}`, capturing everything merged into `{DEV_BRANCH}` "
+        f"since `v{previous}`. Tagging publishes a GitHub Release with wheels "
+        f"and a {kind} PyPI upload.\n\n"
+        "## What this PR contains\n\n"
+        f"- Lockstep version bump `{previous}` -> `{version}` across every "
+        "workspace package's `__init__.py`, the root `pyproject.toml`, "
+        "`.claude-plugin/plugin.json`, and `uv.lock`.\n"
+        f"- `CHANGELOG.md`: `## [Unreleased]` finalized to "
+        f"`## [{version}] - {today}`; the Release workflow uses this section as "
+        "the GitHub Release body.\n\n"
+        "## Released content (already in dev)\n\n"
+        f"{released}\n\n"
+        "## After merge\n\n"
+        f"Run `uv run python scripts/release.py publish` from `{MAIN_BRANCH}` "
+        "to tag and publish — the one irreversible, human-gated step."
     )
 
 
@@ -292,7 +309,8 @@ def release_pr(bump_arg: str, *, assume_yes: bool = False) -> None:
 
     run(["git", "fetch", "--quiet", "origin", DEV_BRANCH, MAIN_BRANCH])
 
-    if not _dev_unreleased_body():
+    released = _dev_unreleased_body()
+    if not released:
         raise ReleaseError(
             f"'## [Unreleased]' in CHANGELOG.md on origin/{DEV_BRANCH} is empty; "
             "add release notes first"
@@ -324,9 +342,9 @@ def release_pr(bump_arg: str, *, assume_yes: bool = False) -> None:
             "--head",
             branch,
             "--title",
-            f"Release v{version}",
+            f"chore: release v{version}",
             "--body",
-            _release_pr_body(version),
+            _release_pr_body(current, version, released),
         ]
     )
     print(f"\nOpened release PR: {url}")
