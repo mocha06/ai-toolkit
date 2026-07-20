@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.3.0-beta.2"
+__version__ = "0.3.0-beta.3"
 
 from pipefy_sdk.client import PipefyClient, PipefyEngine
 from pipefy_sdk.exceptions import PipefyAPIError, PipefyError

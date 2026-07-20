@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0-beta.3] - 2026-07-20
+
 ### Added
 
 - **Test**: second throwaway entry to confirm the workflow-watch poll fix end-to-end.
