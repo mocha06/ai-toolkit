@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Test**: entry on dev to exercise `release-pr`.
+
+### Added
+
 - **Test**: demo entry for prepare-confirmation capture.
 
 ## [0.3.0-beta.4] - 2026-07-20
