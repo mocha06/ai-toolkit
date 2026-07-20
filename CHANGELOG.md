@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Test**: third throwaway entry — proof-of-work capture for the PR.
+
 ## [0.3.0-beta.3] - 2026-07-20
 
 ### Added

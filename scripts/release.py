@@ -272,6 +272,7 @@ def publish(*, assume_yes: bool) -> None:
     watch_release_workflow(tag)
     verify(tag)
     print(f"\nReleased {tag}.")
+    print_release_links(tag, version)
 
 
 # --- verify ----------------------------------------------------------------
@@ -375,9 +376,29 @@ def verify_installer_resolves(tag: str) -> None:
     print(f"install.sh resolves {tag}.")
 
 
+def print_release_links(tag: str, version: str) -> None:
+    """Print the GitHub Release and per-package PyPI links for a released tag.
+
+    The repo comes from ``gh`` (so links point at whatever remote this checkout
+    tracks, fork included) and the distribution names from the workspace member
+    list, so a new published package appears here without editing a second list.
+    """
+    repo_url = capture(["gh", "repo", "view", "--json", "url", "--jq", ".url"])
+    pep = pep440(version)
+    print("\nLinks:")
+    print(f"  GitHub Release: {repo_url}/releases/tag/{tag}")
+    for dist in sorted(bump_version.workspace_members()):
+        print(f"  PyPI {dist}: https://pypi.org/project/{dist}/{pep}/")
+
+
+def version_from_tag(tag: str) -> str:
+    """Strip a leading ``v`` from a git tag to get the PEP 440-ish version."""
+    return tag[1:] if tag.startswith("v") else tag
+
+
 def verify(tag: str) -> None:
     """Run all post-publish checks; raise on the first failure."""
-    version = tag[1:] if tag.startswith("v") else tag
+    version = version_from_tag(tag)
     verify_github_wheels(tag)
     verify_pypi_install(version)
     verify_installer_resolves(tag)
@@ -417,6 +438,7 @@ def main() -> int:
             publish(assume_yes=args.yes)
         elif args.command == "verify":
             verify(args.tag)
+            print_release_links(args.tag, version_from_tag(args.tag))
     except (ReleaseError, subprocess.CalledProcessError) as exc:
         print(f"\nrelease: {exc}", file=sys.stderr)
         return 1
