@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0-beta.2] - 2026-07-20
+
 ### Added
 
 - **Test**: throwaway entry to exercise the release orchestrator end-to-end on a fork.
